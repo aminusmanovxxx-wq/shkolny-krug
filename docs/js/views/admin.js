@@ -199,5 +199,3 @@ export function adminView(ctx) {
   const state = ctx.sys.emergency ? h("div", { class: "card notice" }, h("b", {}, "Аварийный режим включён"), ctx.sys.message && h("p", { class: "muted small" }, "Причина: " + ctx.sys.message)) : null;
   return h("div", { class: "page" }, state, nav, body);
 }
-
-[executed on device: DESKTOP-763GRSI (d29967d4-b096-4078-bd20-49ea9654116c)]
