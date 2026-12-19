@@ -15,6 +15,12 @@ service cloud.firestore {
     function userPath() { return /databases/$(database)/documents/users/$(request.auth.uid); }
     function cmdAfter() { return getAfter(/databases/$(database)/documents/commands/$(request.auth.uid)).data; }
     function masterKey() { return get(/databases/$(database)/documents/secrets/keys).data.master; }
+    // До установки сильного мастер-ключа любые привилегированные команды запрещены.
+    function masterKeyReady() {
+      return exists(/databases/$(database)/documents/secrets/keys)
+        && get(/databases/$(database)/documents/secrets/keys).data.master is string
+        && get(/databases/$(database)/documents/secrets/keys).data.master.size() >= 20;
+    }
 
     function isAdmin() {
       return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
@@ -83,6 +89,7 @@ service cloud.firestore {
       // стать админом: тот же пакет записей должен содержать верный мастер-пароль (/admin)
       allow create: if signedIn() && me() == id
         && request.resource.data.keys().hasOnly(['at'])
+        && masterKeyReady()
         && cmdAfter().cmd == 'admin'
         && cmdAfter().key == masterKey();
       allow delete: if isAdmin() && me() == id;
@@ -96,6 +103,7 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['emergency', 'message', 'by', 'at'])
         && request.resource.data.emergency is bool
         && request.resource.data.message is string && request.resource.data.message.size() <= 200
+        && masterKeyReady()
         && cmdAfter().key == masterKey()
         && cmdAfter().cmd == (request.resource.data.emergency ? 'emergency_on' : 'emergency_off');
       allow delete: if false;
