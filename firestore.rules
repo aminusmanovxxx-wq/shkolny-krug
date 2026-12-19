@@ -1,0 +1,200 @@
+rules_version = '2';
+// Правила доступа «Школьного круга». Firebase → Firestore → Rules → вставить → Publish.
+//
+// Что защищено на СЕРВЕРЕ (а не только на экране):
+//  • без одобрения админом ученик не читает ничего, кроме своей заявки;
+//  • учитель регистрируется только с одноразовым кодом активации;
+//  • команды терминала (/admin, /emergency, /status) требуют мастер-пароль,
+//    который лежит в закрытом документе secrets/keys и не виден ни одному клиенту;
+//  • в аварийном режиме опросы, live-презентации и заказы закрыты для всех, кроме админа.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function me() { return request.auth.uid; }
+    function userPath() { return /databases/$(database)/documents/users/$(request.auth.uid); }
+    function cmdAfter() { return getAfter(/databases/$(database)/documents/commands/$(request.auth.uid)).data; }
+    function masterKey() { return get(/databases/$(database)/documents/secrets/keys).data.master; }
+
+    function isAdmin() {
+      return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+    function isApproved() {
+      return isAdmin() || (signedIn() && exists(userPath()) && get(userPath()).data.status == 'approved');
+    }
+    function isTeacher() {
+      return isAdmin() || (isApproved() && get(userPath()).data.role == 'teacher');
+    }
+    function emergencyOn() {
+      return exists(/databases/$(database)/documents/settings/system)
+        && get(/databases/$(database)/documents/settings/system).data.emergency == true;
+    }
+    // обычный режим работы (или вы админ)
+    function normalMode() { return !emergencyOn() || isAdmin(); }
+
+    function isStudent() {
+      return signedIn() && exists(userPath())
+        && get(userPath()).data.status == 'approved'
+        && get(userPath()).data.role == 'student';
+    }
+    // Класс и владелец проверяются правилами сервера, а не только интерфейсом.
+    function canReadPollData(poll) {
+      return isAdmin() || (normalMode() && (
+        (isTeacher() && poll.owner == me())
+        || (isStudent() && (poll.cls == 'ALL' || poll.cls == get(userPath()).data.cls))
+      ));
+    }
+    function canReadPollById(id) {
+      return canReadPollData(get(/databases/$(database)/documents/polls/$(id)).data);
+    }
+
+    // Учителя видят только свои live-сессии; ученики — только сессии своего класса.
+    function canReadSession(session) {
+      return isAdmin() || (normalMode() && (
+        (isTeacher() && session.owner == me())
+        || (isStudent() && (session.cls == 'ALL' || session.cls == get(userPath()).data.cls))
+      ));
+    }
+    function canReadSessionById(id) {
+      return canReadSession(get(/databases/$(database)/documents/sessions/$(id)).data);
+    }
+
+    // ---------- секреты: клиентам не видны вообще ----------
+    match /secrets/{id} {
+      allow read, write: if false;
+    }
+
+    // ---------- команды терминала ----------
+    // Документ commands/{uid} — «квитанция» с паролем; другие правила сверяют её через getAfter.
+    match /commands/{id} {
+      allow read: if false;
+      allow create, update: if signedIn() && me() == id
+        && request.resource.data.keys().hasOnly(['cmd', 'key', 'at'])
+        && request.resource.data.cmd is string
+        && request.resource.data.key is string && request.resource.data.key.size() <= 100
+        && (request.resource.data.cmd != 'verify' || request.resource.data.key == masterKey());
+      allow delete: if signedIn() && me() == id;
+    }
+
+    // ---------- администраторы ----------
+    match /admins/{id} {
+      allow get: if signedIn() && me() == id;
+      allow list: if false;
+      // стать админом: тот же пакет записей должен содержать верный мастер-пароль (/admin)
+      allow create: if signedIn() && me() == id
+        && request.resource.data.keys().hasOnly(['at'])
+        && cmdAfter().cmd == 'admin'
+        && cmdAfter().key == masterKey();
+      allow delete: if isAdmin() && me() == id;
+      allow update: if false;
+    }
+
+    // ---------- состояние системы (аварийный режим) ----------
+    match /settings/{id} {
+      allow read: if true; // нужен, чтобы красный экран видели даже до входа
+      allow create, update: if id == 'system' && isAdmin()
+        && request.resource.data.keys().hasOnly(['emergency', 'message', 'by', 'at'])
+        && request.resource.data.emergency is bool
+        && request.resource.data.message is string && request.resource.data.message.size() <= 200
+        && cmdAfter().key == masterKey()
+        && cmdAfter().cmd == (request.resource.data.emergency ? 'emergency_on' : 'emergency_off');
+      allow delete: if false;
+    }
+
+    // ---------- коды активации учителей ----------
+    match /teacherCodes/{code} {
+      allow read: if isAdmin();
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasOnly(['used', 'createdAt', 'createdBy'])
+        && request.resource.data.used == false;
+      // погасить код при регистрации (вместе с созданием профиля учителя)
+      allow update: if signedIn()
+        && resource.data.used == false
+        && request.resource.data.used == true
+        && request.resource.data.usedBy == me()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['used', 'usedBy', 'usedAt']);
+      allow delete: if isAdmin();
+    }
+
+    // ---------- пользователи ----------
+    match /users/{id} {
+      allow get: if signedIn() && (me() == id || isAdmin());
+      allow list: if isAdmin();
+      allow create: if signedIn() && me() == id
+        && request.resource.data.keys().hasOnly(['name', 'role', 'cls', 'email', 'status', 'createdAt', 'code'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 3 && request.resource.data.name.size() <= 80
+        && request.resource.data.cls is string && request.resource.data.cls.size() <= 4
+        && request.resource.data.email is string && request.resource.data.email.size() <= 120
+        && (
+          // ученик: заявка, ждёт подтверждения админа
+          (request.resource.data.role == 'student'
+            && request.resource.data.status == 'pending'
+            && !('code' in request.resource.data))
+          ||
+          // учитель: сразу допущен, но только с неиспользованным кодом, который гасится в этом же пакете
+          (request.resource.data.role == 'teacher'
+            && request.resource.data.status == 'approved'
+            && request.resource.data.code is string
+            && get(/databases/$(database)/documents/teacherCodes/$(request.resource.data.code)).data.used == false
+            && getAfter(/databases/$(database)/documents/teacherCodes/$(request.resource.data.code)).data.usedBy == me())
+        );
+      allow update, delete: if isAdmin();
+    }
+
+    // ---------- материалы недели ----------
+    // учителям — всегда; ученикам — только в аварийном режиме (просмотр загруженных презентаций)
+    match /weeks/{id} {
+      allow read: if isTeacher() || (isApproved() && emergencyOn());
+      allow write: if isAdmin();
+    }
+
+    // ---------- заказы ----------
+    match /orders/{id} {
+      allow read: if isAdmin() || (isTeacher() && normalMode() && resource.data.uid == me());
+      allow create: if isTeacher() && normalMode() && request.resource.data.uid == me()
+        && request.resource.data.status == 'new';
+      allow update, delete: if isAdmin();
+    }
+
+    // ---------- опросы ----------
+    match /polls/{id} {
+      allow read: if canReadPollData(resource.data);
+      allow create: if isTeacher() && normalMode() && request.resource.data.owner == me();
+      allow update: if isAdmin() || (isTeacher() && normalMode() && resource.data.owner == me() && request.resource.data.owner == me());
+      allow delete: if isAdmin() || (isTeacher() && normalMode() && resource.data.owner == me());
+
+      // голос: один на человека, пока опрос открыт, изменить нельзя
+      match /votes/{voter} {
+        allow read: if canReadPollById(id);
+        allow create: if isStudent() && normalMode() && canReadPollById(id) && voter == me()
+          && get(/databases/$(database)/documents/polls/$(id)).data.status == 'open';
+        allow update: if false;
+        allow delete: if isAdmin();
+      }
+    }
+
+    // ---------- интерактивные презентации ----------
+    match /sessions/{id} {
+      allow read: if canReadSession(resource.data);
+      allow create: if isTeacher() && normalMode() && request.resource.data.owner == me();
+      allow update: if isAdmin() || (isTeacher() && normalMode() && resource.data.owner == me() && request.resource.data.owner == me());
+      allow delete: if isAdmin() || (isTeacher() && normalMode() && resource.data.owner == me());
+
+      // Ответы доступны только учителю-владельцу, админу и ученикам целевого класса.
+      match /answers/{aid} {
+        allow read: if canReadSessionById(id);
+        allow create, update: if isStudent() && normalMode() && canReadSessionById(id)
+          && aid.split('_')[1] == me()
+          && request.resource.data.uid == me()
+          && get(/databases/$(database)/documents/sessions/$(id)).data.status == 'live';
+        allow delete: if isAdmin();
+      }
+    }
+
+    // всё остальное закрыто
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
