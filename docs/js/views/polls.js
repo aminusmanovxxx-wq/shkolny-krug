@@ -154,5 +154,3 @@ export function pollsView(ctx) {
     isStaff && builder(ctx),
     h("div", { class: "stack" }, h("h3", {}, isStaff ? "Опросы" : "Опросы для вас"), list));
 }
-
-[executed on device: DESKTOP-763GRSI (d29967d4-b096-4078-bd20-49ea9654116c)]
