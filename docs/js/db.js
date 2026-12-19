@@ -16,5 +16,3 @@ export async function createBackend() {
   const { createFirebaseBackend } = await import("./backend-firebase.js");
   return createFirebaseBackend(FIREBASE_CONFIG);
 }
-
-[executed on device: DESKTOP-763GRSI (d29967d4-b096-4078-bd20-49ea9654116c)]
