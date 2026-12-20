@@ -1,4 +1,4 @@
-import { h, run, toast, download, fileSafe, modal, normCls, matchesClass, CLS_RE } from "../util.js";
+import { h, run, toast, download, fileSafe, modal, normCls, matchesClass, CLS_RE, fmtDate } from "../util.js";
 import { buildPptx } from "../pptx.js";
 import { TEMPLATES, toLiveSlides } from "../deck.js";
 
@@ -53,6 +53,24 @@ export function libraryView(ctx) {
   const emergency = ctx.sys.emergency && !me.admin;
   const readonly = emergency || !me.canTeach; // без live и шаблонов
   const weekBox = h("div", { class: "stack" }, h("p", { class: "muted" }, "Загрузка…"));
+  const fileBox = h("div", { class: "stack" }, h("p", { class: "muted" }, "Загрузка файлов…"));
+  ctx.sub(ctx.db.watchCol("libraryFiles", (files, err) => {
+    if (err) return fileBox.replaceChildren(h("p", { class: "muted" }, "Файлы библиотеки пока недоступны."));
+    const all = [...(files || [])].sort((a, b) => (b.uploadedAt || 0) - (a.uploadedAt || 0));
+    fileBox.replaceChildren(
+      h("h2", {}, "Презентации PowerPoint"),
+      all.length ? h("div", { class: "grid" }, all.map((f) =>
+        h("article", { class: "card deck" },
+          h("h3", {}, f.title || f.fileName),
+          h("p", { class: "muted small" }, [f.subject, f.grades, f.size ? (f.size < 1048576 ? Math.round(f.size / 1024) + " КБ" : (f.size / 1048576).toFixed(1) + " МБ") : "", fmtDate(f.uploadedAt)].filter(Boolean).join(" · ")),
+          h("p", { class: "muted small" }, f.fileName || ""),
+          h("div", { class: "deck-actions" },
+            h("button", { class: "btn", onclick: (e) => run(e.currentTarget, async () => {
+              const blob = await ctx.db.getLibraryFileBlob(f.id);
+              await download(blob, fileSafe(f.fileName || f.title));
+            }) }, "Скачать .pptx"))))) :
+        h("div", { class: "empty" }, h("p", { class: "muted" }, "Файлы PowerPoint пока не добавлены.")));
+  }));
   ctx.sub(
     ctx.db.watchCol("weeks", (list, err) => {
       if (err) return weekBox.replaceChildren(h("p", { class: "muted" }, "Нет доступа к материалам."));
@@ -72,6 +90,7 @@ export function libraryView(ctx) {
   return h("div", { class: "page" },
     emergency && h("div", { class: "card notice" }, h("b", {}, "Аварийный режим"), h("p", { class: "muted" }, "Опросы, live-презентации и заказы временно закрыты. Загруженные презентации можно смотреть и скачивать.")),
     weekBox,
+    fileBox,
     !readonly && h("div", { class: "stack" },
       h("p", { class: "eyebrow" }, "Шаблоны"),
       h("div", { class: "grid" }, TEMPLATES.map((t) =>
