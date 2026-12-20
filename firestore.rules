@@ -198,22 +198,12 @@ service cloud.firestore {
       allow update: if isAdmin() || (isTeacher() && normalMode() && resource.data.owner == me() && request.resource.data.owner == me());
       allow delete: if isAdmin() || (isTeacher() && normalMode() && resource.data.owner == me());
 
-      // Ответы доступны только учителю-владельцу, админу и ученикам целевого класса.
+      // Ответы принимаются только от ученика целевого класса, пока сессия активна.
+      // Идентификатор ответа: номер слайда + UID ученика; изменить ответ после отправки нельзя.
       match /answers/{aid} {
         allow read: if canReadSessionById(id);
         allow create: if isStudent() && normalMode() && canReadSessionById(id)
-          && aid.matches('^[0-9]+_' + me() + '
-        allow delete: if isAdmin();
-      }
-    }
-
-    // всё остальное закрыто
-    match /{document=**} {
-      allow read, write: if false;
-    }
-  }
-}
-)
+          && aid.matches('^[0-9]+_' + me() + '$')
           && request.resource.data.keys().hasOnly(['slide', 'uid', 'choice', 'at'])
           && request.resource.data.uid == me()
           && request.resource.data.slide is int
@@ -228,7 +218,7 @@ service cloud.firestore {
       }
     }
 
-    // всё остальное закрыто
+    // Всё остальное закрыто.
     match /{document=**} {
       allow read, write: if false;
     }
