@@ -1,4 +1,4 @@
-import { h, run, toast, fmtDate, liveList, confirmBox, copyText } from "../util.js";
+import { h, run, toast, fmtDate, liveList, confirmBox, copyText, fileSafe, download } from "../util.js";
 import { normalizeDeck, SCHEMA_EXAMPLE } from "../deck.js";
 import { downloadDeck } from "./library.js";
 
@@ -124,6 +124,65 @@ function ordersTab(ctx) {
   return box;
 }
 
+function prettySize(bytes) {
+  if (!Number.isFinite(bytes)) return "";
+  return bytes < 1024 * 1024 ? Math.round(bytes / 1024) + " КБ" : (bytes / (1024 * 1024)).toFixed(1) + " МБ";
+}
+
+function pptxTab(ctx) {
+  const { db } = ctx;
+  const title = h("input", { maxLength: 120, placeholder: "Например, История России — реформы Петра I" });
+  const subject = h("input", { maxLength: 60, placeholder: "Предмет (необязательно)" });
+  const grades = h("input", { maxLength: 20, placeholder: "Класс, например 7А или 7–8" });
+  const file = h("input", { type: "file", accept: ".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation", required: true });
+  const list = h("div", { class: "stack" }, h("p", { class: "muted" }, "Загрузка списка…"));
+
+  const paint = liveList(list, (items) => {
+    const all = [...(items || [])].sort((a, b) => (b.uploadedAt || 0) - (a.uploadedAt || 0));
+    if (!all.length) return h("div", { class: "empty" }, h("b", {}, "Презентаций пока нет"), h("p", { class: "muted" }, "Загруженные PPTX будут появляться здесь."));
+    return all.map((item) => h("article", { class: "card row between wrap" },
+      h("div", { class: "grow" },
+        h("b", {}, item.title || item.fileName),
+        h("p", { class: "muted small" }, [item.subject, item.grades, prettySize(item.size), fmtDate(item.uploadedAt)].filter(Boolean).join(" · ")),
+        h("p", { class: "muted small" }, item.fileName || "")),
+      h("div", { class: "row wrap" },
+        h("button", { class: "btn ghost", onclick: (e) => run(e.currentTarget, async () => {
+          const blob = await db.getLibraryFileBlob(item.id);
+          await download(blob, fileSafe(item.fileName || item.title));
+        }) }, "Скачать"),
+        h("button", { class: "btn link", onclick: (e) => run(e.currentTarget, async () => {
+          if (await confirmBox("Удалить презентацию «" + (item.title || item.fileName) + "»?")) {
+            await db.deleteLibraryFile(item.id);
+            toast("Презентация удалена", "ok");
+          }
+        }) }, "Удалить"))));
+  });
+  ctx.sub(db.watchCol("libraryFiles", (items, err) => {
+    if (err) return list.replaceChildren(h("p", { class: "muted" }, "Не удалось загрузить список файлов."));
+    paint(items);
+  }));
+
+  const form = h("form", { class: "card stack" },
+    h("h3", {}, "Добавить презентацию PowerPoint"),
+    h("p", { class: "muted small" }, "Загрузите настоящий файл .pptx. Он появится в библиотеке учителей и будет доступен для скачивания. Максимальный размер — 15 МБ."),
+    h("label", { class: "field" }, h("span", {}, "Название в библиотеке"), title),
+    h("label", { class: "field" }, h("span", {}, "Предмет"), subject),
+    h("label", { class: "field" }, h("span", {}, "Класс"), grades),
+    h("label", { class: "field" }, h("span", {}, "Файл .pptx"), file),
+    h("button", { class: "btn", type: "submit" }, "Загрузить в библиотеку"));
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    run(form.querySelector("button[type=submit]"), async () => {
+      const selected = file.files && file.files[0];
+      if (!selected) throw new Error("Выберите файл .pptx");
+      await db.uploadLibraryFile(selected, { title: title.value, subject: subject.value, grades: grades.value });
+      form.reset();
+      toast("Презентация добавлена в библиотеку", "ok");
+    });
+  });
+  return h("div", { class: "stack" }, form, list);
+}
+
 function weekTab(ctx) {
   const { db } = ctx;
   const title = h("input", { maxLength: 100 });
@@ -180,7 +239,7 @@ function weekTab(ctx) {
 }
 
 export function adminView(ctx) {
-  const tabs = { users: ["Ученики", usersTab], codes: ["Коды учителей", codesTab], orders: ["Заказы", ordersTab], week: ["Неделя", weekTab] };
+  const tabs = { users: ["Ученики", usersTab], codes: ["Коды учителей", codesTab], orders: ["Заказы", ordersTab], pptx: ["Файлы PPTX", pptxTab], week: ["Неделя", weekTab] };
   const body = h("div", {});
   const nav = h("div", { class: "tabs" });
   let cur = sessionStorage.getItem("sk_admin_tab") || "users";
