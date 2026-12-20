@@ -120,6 +120,11 @@ service cloud.firestore {
         && resource.data.used == false
         && request.resource.data.used == true
         && request.resource.data.usedBy == me()
+        // Код нельзя погасить отдельно: этот же атомарный пакет должен создать
+        // профиль учителя, которому принадлежит именно этот код.
+        && getAfter(userPath()).data.role == 'teacher'
+        && getAfter(userPath()).data.status == 'approved'
+        && getAfter(userPath()).data.code == code
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['used', 'usedBy', 'usedAt']);
       allow delete: if isAdmin();
     }
@@ -145,6 +150,7 @@ service cloud.firestore {
             && request.resource.data.status == 'approved'
             && request.resource.data.code is string
             && get(/databases/$(database)/documents/teacherCodes/$(request.resource.data.code)).data.used == false
+            && getAfter(/databases/$(database)/documents/teacherCodes/$(request.resource.data.code)).data.used == true
             && getAfter(/databases/$(database)/documents/teacherCodes/$(request.resource.data.code)).data.usedBy == me())
         );
       allow update, delete: if isAdmin();
@@ -176,7 +182,13 @@ service cloud.firestore {
       match /votes/{voter} {
         allow read: if canReadPollById(id);
         allow create: if isStudent() && normalMode() && canReadPollById(id) && voter == me()
-          && get(/databases/$(database)/documents/polls/$(id)).data.status == 'open';
+          && get(/databases/$(database)/documents/polls/$(id)).data.status == 'open'
+          && request.resource.data.keys().hasOnly(['a', 'who', 'cls', 'at'])
+          && request.resource.data.a is list
+          && request.resource.data.a.size() == get(/databases/$(database)/documents/polls/$(id)).data.questions.size()
+          && request.resource.data.who == (get(/databases/$(database)/documents/polls/$(id)).data.anonymous == true ? null : get(userPath()).data.name)
+          && request.resource.data.cls == get(userPath()).data.cls
+          && request.resource.data.at is number;
         allow update: if false;
         allow delete: if isAdmin();
       }
@@ -192,10 +204,29 @@ service cloud.firestore {
       // Ответы доступны только учителю-владельцу, админу и ученикам целевого класса.
       match /answers/{aid} {
         allow read: if canReadSessionById(id);
-        allow create, update: if isStudent() && normalMode() && canReadSessionById(id)
+        allow create: if isStudent() && normalMode() && canReadSessionById(id)
+          && aid.matches('^[0-9]+_[A-Za-z0-9]+
+        allow delete: if isAdmin();
+      }
+    }
+
+    // всё остальное закрыто
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+})
           && aid.split('_')[1] == me()
+          && request.resource.data.keys().hasOnly(['slide', 'uid', 'choice', 'at'])
           && request.resource.data.uid == me()
+          && request.resource.data.slide is int
+          && request.resource.data.slide == get(/databases/$(database)/documents/sessions/$(id)).data.current
+          && request.resource.data.choice is int
+          && request.resource.data.choice >= 0
+          && request.resource.data.choice < get(/databases/$(database)/documents/sessions/$(id)).data.slides[request.resource.data.slide].options.size()
+          && request.resource.data.at is number
           && get(/databases/$(database)/documents/sessions/$(id)).data.status == 'live';
+        allow update: if false;
         allow delete: if isAdmin();
       }
     }
