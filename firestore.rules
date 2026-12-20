@@ -153,6 +153,41 @@ service cloud.firestore {
       allow update, delete: if isAdmin();
     }
 
+    // ---------- загруженные PowerPoint-презентации ----------
+    // Метаданные публикуются только после загрузки всех частей файла.
+    match /libraryFiles/{fileId} {
+      allow read: if isTeacher() || (isApproved() && emergencyOn());
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasOnly(['title', 'fileName', 'subject', 'grades', 'size', 'contentType', 'chunkCount', 'uploadedAt', 'uploadedBy'])
+        && request.resource.data.title is string
+        && request.resource.data.title.size() >= 1 && request.resource.data.title.size() <= 120
+        && request.resource.data.fileName is string
+        && request.resource.data.fileName.size() >= 5 && request.resource.data.fileName.size() <= 180
+        && request.resource.data.subject is string && request.resource.data.subject.size() <= 60
+        && request.resource.data.grades is string && request.resource.data.grades.size() <= 20
+        && request.resource.data.size is int
+        && request.resource.data.size > 0 && request.resource.data.size <= 15728640
+        && request.resource.data.contentType == 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+        && request.resource.data.chunkCount is int
+        && request.resource.data.chunkCount >= 1 && request.resource.data.chunkCount <= 43
+        && request.resource.data.uploadedAt is number
+        && request.resource.data.uploadedBy == me();
+      allow update: if false;
+      allow delete: if isAdmin();
+
+      match /chunks/{chunkId} {
+        allow read: if isTeacher() || (isApproved() && emergencyOn());
+        allow create: if isAdmin()
+          && request.resource.data.keys().hasOnly(['index', 'data'])
+          && request.resource.data.index is int
+          && request.resource.data.index >= 0 && request.resource.data.index < 43
+          && request.resource.data.data is string
+          && request.resource.data.data.size() <= 500000;
+        allow update: if false;
+        allow delete: if isAdmin();
+      }
+    }
+
     // ---------- материалы недели ----------
     // учителям — всегда; ученикам — только в аварийном режиме (просмотр загруженных презентаций)
     match /weeks/{id} {
