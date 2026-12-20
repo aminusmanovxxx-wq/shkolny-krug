@@ -9,21 +9,20 @@
 
 Адрес сайта будет такой: `https://ВАШ-ЛОГИН.github.io/НАЗВАНИЕ-РЕПОЗИТОРИЯ/`
 
-## 1. Облако (Firebase, бесплатный тариф Spark)
+## 1. Облако Firebase — существующий проект
 
-1. console.firebase.google.com → **Добавить проект** (аналитика не нужна).
-2. **Build → Authentication → Начать → Email/Password → включить.**
-3. **Build → Firestore Database → Создать базу** (production, регион `nam5` — USA).
-4. **Firestore → Rules** → вставьте весь файл `firestore.rules` → **Publish**.
-5. **Секретный пароль команд.** Firestore → Data → **Start collection** `secrets` → Document ID: `keys` → поле `master` (string) = ваш длинный пароль. Клиентам эта коллекция недоступна вообще, правила только сверяют с ней введённое.
-6. **Project settings → Your apps → Web (`</>`)** → скопируйте `firebaseConfig` в `docs/js/config.js` (apiKey, authDomain, projectId, appId).
-7. **Authentication → Settings → Authorized domains** → добавьте `aminusmanovxxx-wq.github.io`.
+1. Откройте https://console.firebase.google.com/project/shkolny-krug/overview. **Не создавайте второй проект.** Project ID должен быть `shkolny-krug`.
+2. **Build → Authentication → Sign-in method** → проверьте, что включён **Email/Password**.
+3. **Build → Firestore Database** → убедитесь, что база уже создана. Не создавайте вторую базу и не меняйте регион существующей базы.
+4. **Firestore → Rules** → откройте файл `firestore.rules` в репозитории, скопируйте всё его содержимое в редактор Firebase Rules и нажмите **Publish**. Коммит в GitHub сам по себе правила Firebase не публикует.
+5. **Firestore → Data → secrets → keys** → поле `master` (string) = длинный уникальный мастер-пароль длиной не менее 20 символов. Вводите его только в Firebase Console. Не отправляйте его в чат и не сохраняйте в GitHub, README или Issues.
+6. `docs/js/config.js` уже содержит публичные параметры существующего проекта. Не очищайте и не заменяйте их.
+7. **Authentication → Settings → Authorized domains** → убедитесь, что добавлен `aminusmanovxxx-wq.github.io`.
+8. **Firestore → Data → teacherCodes** → создайте отдельный документ для каждого выданного кода. Document ID = код; поля: `used` (boolean) = `false`, `createdAt` (number) = `1766200000000`, `createdBy` (string) = `seed`. Коды не добавляйте в публичные файлы или коммиты.
 
-## 2. Публикация на GitHub Pages
+## 2. GitHub Pages
 
-1. В репозитории лежат папка `docs`, `firestore.rules` и `SETUP.md`. Файл первичной недельной загрузки `admin-upload/week-21-27-dekabrya.json` хранится отдельно на компьютере и не публикуется открыто.
-2. **Settings → Pages → Deploy from a branch → ветка `main`, папка `/docs`** → Save.
-3. Через минуту сайт откроется по адресу выше.
+Репозиторий уже существует: https://github.com/aminusmanovxxx-wq/shkolny-krug . Сайт опубликован по адресу https://aminusmanovxxx-wq.github.io/shkolny-krug/ . В **Settings → Pages** проверьте источник публикации: ветка `main`, папка `/docs`. Если уже выбрано так, настройки менять не нужно.
 
 ## 3. Первый вход
 
@@ -63,7 +62,8 @@
 - Правила не ограничивают число попыток подбора пароля. Блокировка в терминале — защита интерфейса, не сервера. Длинный пароль делает подбор нереальным; дополнительно можно включить Firebase App Check.
 - Файлы GitHub Pages открыты всем. Материалы недели не лежат в репозитории, они публикуются через админку и хранятся в закрытой базе.
 - Данные детей: только ФИО, класс и почта. Для учеников до 14 лет нужно согласие родителей (галочка в форме это напоминает).
-- Правила написаны и перечитаны, но не прогонялись в эмуляторе Firebase (в моей среде нет доступа). Проверьте в **Firestore → Rules → Rules playground** три вещи: чужой ученик не читает `polls`; неавторизованный не читает `users`; в аварийном режиме ученик не читает `polls`.
+- Обновлённые правила связывают погашение кода учителя с созданием его профиля в одной атомарной операции и ограничивают формат ответов. После публикации прогоните их в **Firestore Rules Playground** или Firebase Emulator Suite на искусственных аккаунтах: посторонний ученик не должен читать чужие опросы, а код учителя нельзя погасить отдельно от профиля.
+- До добавления настоящих учеников получите проверку администрации школы и законных представителей по обработке персональных данных, срокам хранения и удалению аккаунтов. Не используйте реальные данные детей в тестах.
 
 ## Облачный режим
 
