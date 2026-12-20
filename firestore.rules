@@ -15,7 +15,6 @@ service cloud.firestore {
     function userPath() { return /databases/$(database)/documents/users/$(request.auth.uid); }
     function cmdAfter() { return getAfter(/databases/$(database)/documents/commands/$(request.auth.uid)).data; }
     function masterKey() { return get(/databases/$(database)/documents/secrets/keys).data.master; }
-    // До установки сильного мастер-ключа любые привилегированные команды запрещены.
     function masterKeyReady() {
       return exists(/databases/$(database)/documents/secrets/keys)
         && get(/databases/$(database)/documents/secrets/keys).data.master is string
@@ -120,8 +119,6 @@ service cloud.firestore {
         && resource.data.used == false
         && request.resource.data.used == true
         && request.resource.data.usedBy == me()
-        // Код нельзя погасить отдельно: этот же атомарный пакет должен создать
-        // профиль учителя, которому принадлежит именно этот код.
         && getAfter(userPath()).data.role == 'teacher'
         && getAfter(userPath()).data.status == 'approved'
         && getAfter(userPath()).data.code == code
@@ -205,7 +202,7 @@ service cloud.firestore {
       match /answers/{aid} {
         allow read: if canReadSessionById(id);
         allow create: if isStudent() && normalMode() && canReadSessionById(id)
-          && aid.matches('^[0-9]+_[A-Za-z0-9]+
+          && aid.matches('^[0-9]+_' + me() + '
         allow delete: if isAdmin();
       }
     }
@@ -215,8 +212,8 @@ service cloud.firestore {
       allow read, write: if false;
     }
   }
-})
-          && aid.split('_')[1] == me()
+}
+)
           && request.resource.data.keys().hasOnly(['slide', 'uid', 'choice', 'at'])
           && request.resource.data.uid == me()
           && request.resource.data.slide is int
