@@ -61,7 +61,7 @@ export async function createFirebaseBackend(cfg) {
     async uploadLibraryFile(file, details = {}) {
       if (!auth.currentUser) throw new Error("Сначала войдите в аккаунт");
       const fileName = String(file && file.name || "").trim();
-      if (!/\\.pptx$/i.test(fileName)) throw new Error("Можно загружать только файлы .pptx");
+      if (!/\.pptx$/i.test(fileName)) throw new Error("Можно загружать только файлы .pptx");
       if (!file.size || file.size > MAX_PPTX_BYTES) throw new Error("Размер PPTX должен быть не больше 15 МБ");
 
       const ref = F.doc(colRef("libraryFiles"));
@@ -83,7 +83,7 @@ export async function createFirebaseBackend(cfg) {
         }
 
         const meta = {
-          title: String(details.title || fileName.replace(/\\.pptx$/i, "")).trim().slice(0, 120) || "Презентация",
+          title: String(details.title || fileName.replace(/\.pptx$/i, "")).trim().slice(0, 120) || "Презентация",
           fileName: fileName.slice(0, 180),
           subject: String(details.subject || "").trim().slice(0, 60),
           grades: String(details.grades || "").trim().slice(0, 20),
